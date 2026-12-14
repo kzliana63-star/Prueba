@@ -6,7 +6,23 @@
   const banner = document.querySelector('#sync-message');
   const loginError = document.querySelector('#auth-error');
   const scope = 'andre-boutique-v1';
-  let session;
+  if (!window.structuredClone) window.structuredClone = value => JSON.parse(JSON.stringify(value));
+  if (!Object.hasOwn) Object.hasOwn = (obj,key) => Object.prototype.hasOwnProperty.call(obj,key);
+  if (!Array.prototype.at) Object.defineProperty(Array.prototype,'at',{value:function(i){return this[i<0?this.length+i:i];},configurable:true});
+  let session, temporary = false, memory, locked = false;
+  let queue = Promise.resolve();
+  function exclusive(task) {
+    if (navigator.locks?.request) return navigator.locks.request(scope,task);
+    const next = queue.then(task);
+    queue = next.catch(()=>{});
+    return next;
+  }
+  function reauthenticate(error) {
+    if (![401,403].includes(error.http)) return;
+    locked = true;
+    document.body.classList.add('locked');
+    loginError.textContent = 'Vuelve a entrar con tu clave actual. Se conservarán los cambios pendientes.';
+  }
   let connected = false;
   let conflict = '';
   let lastCheck = 0;
@@ -15,10 +31,15 @@
     request.onupgradeneeded = () => request.result.createObjectStore('local');
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
-  });
+  }).catch(()=>null);
 
   async function local(mode, value) {
     const db = await storage;
+    if (!db || temporary) {
+      temporary = true;
+      if (mode !== 'read') memory = value;
+      return memory;
+    }
     return new Promise((resolve,reject) => {
       const tx = db.transaction('local', mode === 'read' ? 'readonly' : 'readwrite');
       const store = tx.objectStore('local');
@@ -30,17 +51,21 @@
   }
 
   async function remote(key, revision, content = null) {
+    const controller = new AbortController();
+    const timer = setTimeout(()=>controller.abort(),25000);
+    try {
     const response = await fetch(endpoint, {
       method: 'POST', headers: { apikey, 'Content-Type':'application/json' },
       body: JSON.stringify({access_key:key,known_revision:revision,new_content:content}),
-      signal: AbortSignal.timeout(12000), cache:'no-store'
+      signal: controller.signal, cache:'no-store'
     });
     if (!response.ok) {
       const error = new Error([401,403].includes(response.status) ? 'Comprueba el correo y la clave.' : 'Supabase no pudo sincronizar. Código ' + response.status);
       error.http = response.status;
       throw error;
     }
-    return response.json();
+    return await response.json();
+    } finally { clearTimeout(timer); }
   }
 
   function status() {
@@ -50,8 +75,8 @@
 
   function updateBanner() {
     const count = session?.pending.length || 0;
-    banner.hidden = connected && !count && !conflict;
-    banner.textContent = conflict || (count ? count + ' cambios guardados en este dispositivo. Pendientes de sincronizar.' :
+    banner.hidden = !temporary && connected && !count && !conflict;
+    banner.textContent = conflict || (temporary ? 'Modo temporal. Necesitas internet para guardar. Usa una pestaña normal para trabajar sin conexión.' : count ? count + ' cambios guardados en este dispositivo. Pendientes de sincronizar.' :
       'Sin conexión. Los cambios se guardarán en este dispositivo.');
     document.querySelector('#status-label').textContent = status();
   }
@@ -92,6 +117,7 @@
       }
     } catch (error) {
       connected = false;
+      reauthenticate(error);
       if (error.http) conflict = error.message + ' Los cambios quedan pendientes.';
     } finally {
       updateBanner();
@@ -99,14 +125,15 @@
   }
 
   function api(route,method='GET',payload) {
-    return navigator.locks.request(scope,async () => {
+    return exclusive(async () => {
       session = await local('read');
-      if (!session) {
+      if (!session || locked) {
         document.body.classList.add('locked');
         throw Error('Inicia sesión.');
       }
       if (method === 'GET') {
         if (Date.now()-lastCheck > 3500 || session.pending.length) await sync();
+        if (locked) throw Error('Vuelve a entrar.');
         if (route === 'ventas') return [...session.db.sales].reverse();
         if (route === 'historial') return [...session.db.movements].reverse();
         return window.storeModel(session.db);
@@ -122,6 +149,7 @@
           try {
             response = await remote(session.key,session.revision,db);
           } catch (error) {
+            reauthenticate(error);
             if (error.http) throw error;
             connected = false;
             break;
@@ -138,6 +166,7 @@
         if (connected) throw Error('Hay cambios simultáneos. Intenta de nuevo.');
       }
       const {db,result} = window.storeModel(session.db,operation);
+      if (temporary) throw Error('Sin confirmación del servidor. Revisa el historial al reconectar antes de repetir.');
       const next = {...session,db,pending:[...session.pending,operation]};
       await local('save',next);
       session = next;
@@ -149,6 +178,7 @@
   function unlock() {
     document.body.classList.remove('locked');
     access.reset();
+    updateBanner();
     window.inventory.refresh(true);
   }
 
@@ -159,19 +189,28 @@
     button.disabled = true;
     loginError.textContent = 'Verificando acceso…';
     try {
-      await navigator.locks.request(scope,async () => {
+      await exclusive(async () => {
         const previous = await local('read');
-        if (previous?.pending.length) throw Error('Hay una sesión con cambios pendientes. Recarga la página.');
         const data = await remote(key,-1);
-        session = {key,revision:data.revision,db:data.content,pending:[]};
-        await local('save',session);
+        session = previous?.pending.length ? {...previous,key} : {key,revision:data.revision,db:data.content,pending:[]};
+        try { await local('save',session); }
+        catch (err) {
+          if (previous) throw err;
+          temporary = true;
+          memory = session;
+        }
         connected = true;
+        locked = false;
+        conflict = '';
         lastCheck = Date.now();
       });
       loginError.textContent = '';
       unlock();
     } catch (error) {
-      loginError.textContent = error.http ? error.message : 'Revisa tu conexión y abre la página en Chrome o Safari actualizado.';
+      loginError.textContent = error.http ? error.message : !navigator.onLine ? 'Activa los datos móviles o el Wi-Fi para entrar por primera vez.' :
+        error.name === 'AbortError' ? 'El servidor tardó en responder. Intenta de nuevo.' :
+        error.name === 'TypeError' ? 'No se pudo contactar con Supabase. Prueba con datos móviles en lugar de Wi-Fi o abre el enlace directamente en Chrome o Safari.' :
+        'No se pudo iniciar la sesión (' + error.name + '). Abre el enlace en una pestaña normal de Chrome o Safari.';
     } finally { button.disabled = false; }
   };
 
@@ -196,15 +235,15 @@
   }
 
   async function logout() {
-    await navigator.locks.request(scope,async () => {
+    await exclusive(async () => {
       if ((await local('read'))?.pending.length) throw Error('Sincroniza los cambios antes de cerrar sesión.');
       await local('clear');
-      sessionStorage.removeItem('almacen-venta-en-curso');
-      localStorage.setItem(scope+'-logout',String(Date.now()));
+      try { sessionStorage.removeItem('almacen-venta-en-curso');
+      localStorage.setItem(scope+'-logout',String(Date.now())); } catch {}
       location.reload();
     });
   }
-  window.cloud = {api,ready:()=>Boolean(session),status,backup,logout};
+  window.cloud = {api,ready:()=>Boolean(session) && !locked,status,backup,logout};
   window.addEventListener('storage',event=>{if(event.key===scope+'-logout') location.reload();});
   window.addEventListener('online',()=>{lastCheck=0;window.inventory.refresh();});
   window.addEventListener('offline',()=>{connected=false;if(session) updateBanner();});
