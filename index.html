@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f8f7f4">
+  <meta name="description" content="Inventario y ventas con stock por talla y variante.">
+  <title>Almacén · André Boutique</title>
+  <link rel="icon" href="./media/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./sales.css">
+  <script defer src="./vendor/lucide.min.js"></script>
+  <script defer src="./model.js"></script>
+  <script defer src="./cloud.js"></script>
+  <script defer src="./app.js"></script>
+  <script defer src="./excel.js"></script>
+  <script defer src="./sales.js"></script>
+</head>
+<body class="locked">
+  <form id="access">
+    <img src="./media/favicon.svg" width="50" alt="">
+    <h1>André Boutique</h1>
+    <p>Inventario y ventas</p>
+    <label class="field">Correo<input name="email" type="email" autocomplete="username" required></label>
+    <label class="field">Clave de acceso<input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="btn primary" type="submit">Entrar</button>
+    <span role="alert" id="auth-error"></span>
+  </form>
+  <div id="sync-message" role="status" hidden></div>
+  <a class="skip" href="#main">Ir al contenido</a>
+  <div class="layout">
+    <aside class="sidebar" aria-label="Menú principal">
+      <a class="brand" href="#inventario">
+        <span class="brand-mark"><i data-lucide="boxes"></i></span>
+        <span><strong>Almacén<span>.</span></strong><small>ANDRÉ BOUTIQUE</small></span>
+      </a>
+      <nav class="side-nav" aria-label="Secciones">
+        <span class="nav-caption">GESTIÓN</span>
+        <a href="#inventario" data-view="inventario"><i data-lucide="layout-grid"></i> Inventario</a>
+        <a href="#ventas" data-view="ventas"><i data-lucide="shopping-bag"></i> Ventas</a>
+        <a href="#movimientos" data-view="movimientos"><i data-lucide="arrow-left-right"></i> Movimientos</a>
+        <a href="#categorias" data-view="categorias"><i data-lucide="tags"></i> Categorías</a>
+        <span class="nav-caption nav-tools">HERRAMIENTAS</span>
+        <a href="#excel" data-view="excel"><i data-lucide="file-spreadsheet"></i> Importar Excel</a>
+        <a href="#configuracion" data-view="configuracion"><i data-lucide="settings-2"></i> Configuración</a>
+      </nav>
+      <div class="side-bottom">
+        <button type="button" class="network-card" data-action="connect">
+          <span class="network-icon"><i data-lucide="smartphone"></i></span>
+          <span><strong>Conectar celular</strong><small>Acceso web</small></span>
+          <i data-lucide="chevron-right"></i>
+        </button>
+      </div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <div class="breadcrumb"><i data-lucide="home"></i><span>Almacén</span><i data-lucide="chevron-right"></i><strong id="breadcrumb">Inventario</strong></div>
+        <a class="brand mobile-brand" href="#inventario"><span class="brand-mark"><i data-lucide="boxes"></i></span><strong>Almacén<span>.</span></strong></a>
+        <button type="button" class="connection-status" data-action="connect" aria-label="Mostrar conexión y código QR">
+          <span class="status-dot" id="status-dot"></span><span id="status-label">Conectando</span><i data-lucide="wifi"></i>
+        </button>
+      </header>
+      <main id="main" tabindex="-1">
+        <section id="view-inventario" class="screen">
+          <div class="page-heading">
+            <div><h1>Inventario</h1><p>Controla tus productos y existencias en un solo lugar.</p></div>
+            <button type="button" class="btn primary top-add" data-action="new"><i data-lucide="plus"></i> Nuevo producto</button>
+          </div>
+          <div class="hero">
+            <div class="hero-art"></div>
+            <div class="hero-content">
+              <div class="hero-label"><i data-lucide="package-check"></i> CONTROL DE STOCK</div>
+              <h2>Tu almacén, al día.</h2>
+              <p>Registra las entradas y salidas desde el mostrador o el celular.</p>
+              <button type="button" class="btn hero-btn" data-action="quick"><i data-lucide="arrow-left-right"></i> Registrar movimiento <i data-lucide="arrow-right" class="hero-arrow"></i></button>
+            </div>
+          </div>
+          <div class="metrics" id="metrics" aria-label="Resumen de inventario"></div>
+          <div class="panel inventory-panel">
+            <div class="panel-heading">
+              <div class="panel-title"><h2>Productos</h2><span id="product-count" class="count" aria-live="polite"></span></div>
+              <div class="tools">
+                <button type="button" class="btn subtle export-button" data-action="export"><i data-lucide="download"></i> Exportar</button>
+                <div class="seg" aria-label="Vista de productos">
+                  <button type="button" data-layout="list" aria-label="Lista" title="Lista"><i data-lucide="list"></i></button>
+                  <button type="button" data-layout="grid" aria-label="Cuadrícula" title="Cuadrícula"><i data-lucide="grid-2x2"></i></button>
+                </div>
+              </div>
+            </div>
+            <div class="filters">
+              <label class="search"><i data-lucide="search"></i><input type="search" id="search" placeholder="Buscar producto, código o variante…" aria-label="Buscar productos"><span class="shortcut" aria-hidden="true">/</span></label>
+              <label class="select-control"><i data-lucide="tag"></i><select id="category-filter" aria-label="Filtrar por categoría"><option value="">Todas las categorías</option></select><i data-lucide="chevron-down"></i></label>
+              <label class="select-control"><i data-lucide="sliders-horizontal"></i><select id="stock-filter" aria-label="Filtrar por stock"><option value="">Todo el stock</option><option value="low">Stock bajo</option><option value="out">Agotados</option><option value="archived">Archivados</option></select><i data-lucide="chevron-down"></i></label>
+            </div>
+            <div id="products"></div>
+            <div id="product-footer"></div>
+          </div>
+        </section>
+        <section id="view-ventas" class="screen" hidden></section>
+        <section id="view-movimientos" class="screen" hidden></section>
+        <section id="view-categorias" class="screen" hidden></section>
+        <section id="view-excel" class="screen" hidden></section>
+        <section id="view-configuracion" class="screen" hidden></section>
+      </main>
+    </div>
+  </div>
+  <nav class="bottom-nav" aria-label="Navegación para celular">
+    <a href="#inventario" data-view="inventario"><i data-lucide="layout-grid"></i><span>Inventario</span></a>
+    <a href="#ventas" data-view="ventas"><i data-lucide="shopping-bag"></i><span>Ventas</span></a>
+    <button type="button" data-action="new" class="mobile-new" aria-label="Nuevo producto"><i data-lucide="plus"></i><span>Nuevo</span></button>
+    <a href="#categorias" data-view="categorias"><i data-lucide="tags"></i><span>Categorías</span></a>
+    <button type="button" data-action="more"><i data-lucide="ellipsis"></i><span>Más</span></button>
+  </nav>
+  <dialog id="modal" aria-labelledby="modal-title"></dialog>
+  <div id="notice" role="status" aria-live="polite"></div>
+</body>
+</html>
